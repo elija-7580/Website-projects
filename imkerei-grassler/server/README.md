@@ -5,7 +5,7 @@
 Ein Cloudflare Worker, der vier Dinge erledigt:
 
 1. **Website ausliefern:** der Ordner `../website`, also dieselben Seiten wie auf GitHub Pages.
-2. **Mit Mollie bezahlen:** Hütte Wolfshof (`wolfshof.html`) und Versand (`bestellen.html`). Preise und Lager kommen aus der Datenbank, nie aus dem Browser.
+2. **Mit Mollie bezahlen:** Hütte Wolfshof (`wolfshof.html`), Versand (`bestellen.html`) und Bienenstock-Partnerschaften (`partnerschaft.html#abschliessen`, mit Gutschein auf `gutschein.html`). Preise und Lager kommen aus der Datenbank, nie aus dem Browser.
 3. **Mollie-Kartengerät:** In der Verwaltung tippt Thiemo einen Betrag ein, der erscheint direkt auf seinem Mollie-Gerät.
 4. **Verwaltung unter `/verwaltung`:** Anmeldung nur mit Passkey (Face ID, Fingerabdruck, Gerätesperre). Dort gibt es Bestellungen, Umsatz, Preise, Lager, das Kartengerät und die Zugänge.
 
@@ -99,6 +99,7 @@ EINRICHTUNGSCODE=lokal-test-code-1234
 |---|---|
 | Hütte | `POST /api/zahlung` mit `kanal: wolfshof`. Der Server rechnet die Summe aus der Datenbank und legt die Mollie-Zahlung an. Danach geht es weiter zur Mollie-Kasse und zurück auf `danke.html`. |
 | Versand | wie die Hütte, dazu Lieferadresse. Mindestens 10 €, bis 49,99 € kommen 4,60 € Versand dazu, ab 50 € ist der Versand frei. Nur Österreich. |
+| Partnerschaft | `kanal: partner`, genau ein Paket (Kategorie `partner`), Kundendaten plus `partner: { rhythmus, tafel, geschenk, beschenkt, widmung }`. Kein Versandaufschlag. Nach Zahlung Mail mit Gutschein-Link; `/api/bestellung` liefert die Gutscheindaten nur mit Token und nur, wenn bezahlt. |
 | Kartengerät | Die Verwaltung legt eine Zahlung mit `method=pointofsale` und `terminalId` an. Mollie schickt sie ans Gerät. |
 | Bestätigung | Mollie ruft `/api/mollie/webhook` auf. Der Server fragt den Status bei Mollie nach (nie dem Aufruf selbst vertrauen) und zieht bei „bezahlt“ das Lager ab. |
 | Verwaltung | WebAuthn mit `@simplewebauthn` (MIT-Lizenz). Die Sitzung ist ein HttpOnly-Cookie (SameSite=Strict, 30 Tage), Änderungen nur mit dem Kopf `X-Verwaltung: 1`. Nach 5 falschen Einrichtungscodes ist für 15 Minuten gesperrt. Einladungslinks sind einmalig und 7 Tage gültig; gespeichert wird nur ihr Hash. |

@@ -147,7 +147,7 @@ if(danke){const q=new URLSearchParams(location.search);const b=q.get('b'),t=q.ge
    liste.innerHTML=d.positionen.map(p=>`<li>${p.menge} × ${esc(p.name)}${p.groesse?' '+esc(p.groesse):''}</li>`).join('')+(d.versand_cent?`<li>Versand ${eur(d.versand_cent)}</li>`:'');
    document.querySelector('#danke-nr').textContent=`Bestellung ${d.bestellung} · ${eur(d.summe_cent)}`;
    if(['bezahlt','versendet','erledigt'].includes(d.status)){h.textContent='Danke, ist bezahlt!';txt.textContent=d.kanal==='online'?'Thiemo packt deinen Honig ein und schickt ihn dir. Die Bestätigung von Mollie kommt per E-Mail.':'Guten Appetit! Du kannst deinen Honig jetzt mitnehmen.';danke.dataset.status='bezahlt';}
-   else if(d.status==='abgebrochen'){h.textContent='Nicht bezahlt';txt.innerHTML=`Die Zahlung wurde abgebrochen. <a href="${d.kanal==='online'?'bestellen.html':'wolfshof.html'}">Nochmal versuchen</a>`;danke.dataset.status='abgebrochen';}
+   else if(d.status==='abgebrochen'){h.textContent='Nicht bezahlt';txt.innerHTML=`Die Zahlung wurde abgebrochen. <a href="${d.kanal==='online'?'bestellen.html':d.kanal==='partner'?'partnerschaft.html#abschliessen':'wolfshof.html'}">Nochmal versuchen</a>`;danke.dataset.status='abgebrochen';}
    else{h.textContent='Zahlung wird geprüft …';txt.textContent='Das dauert meist nur ein paar Sekunden.';if(++n<20)setTimeout(pruefe,3000);else txt.textContent='Das dauert länger als sonst. Die Bestätigung kommt per E-Mail, sobald die Zahlung durch ist.';}
   }catch(e){h.textContent='Danke!';txt.textContent=e.message;}};pruefe();}
 }
@@ -216,4 +216,65 @@ f.addEventListener('submit',async e=>{e.preventDefault();fehl.hidden=true;
   const zeit=new Date(a.eingang).toLocaleString('de-AT',{timeZone:'Europe/Vienna',dateStyle:'long',timeStyle:'medium'});
   f.hidden=true;ok.hidden=false;ok.innerHTML=`<h3>Widerruf eingegangen ✓</h3><p>Eingegangen am <b>${esc(zeit)}</b> zur Bestellung <b>${esc(a.bestellung)}</b> (${a.umfang==='teil'?'teilweise':'ganze Bestellung'}).</p><p>${a.bestaetigung_gesendet?'Die Eingangsbestätigung ist an '+esc(a.email)+' unterwegs.':'Die Bestätigungs-E-Mail konnte gerade nicht verschickt werden. Bitte mach einen Screenshot dieser Seite als Nachweis; wir melden uns bei dir.'}</p>`;ok.focus?.();}
  catch(err){fehl.textContent=err.message;fehl.hidden=false;btn.disabled=false;btn.textContent='Widerruf bestätigen';}});
+})();
+
+/* Fassung 13: Bienenstock-Partnerschaft online abschließen (kanal=partner) und Gutschein */
+(()=>{
+const meta=document.querySelector('meta[name="api-basis"]');
+const API=meta?(meta.content?meta.content.replace(/\/$/,''):(/github\.io$/.test(location.hostname)||location.protocol==='file:'?null:'')):null;
+const eur=c=>(c/100).toLocaleString('de-AT',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+async function holen(pfad,opt={}){const r=await fetch(API+pfad,{headers:{'content-type':'application/json'},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.fehler||'Gerade nicht erreichbar. Bitte später nochmal probieren.');return d;}
+const PREIS={'partner-kennenlernen':11999,'partner-volk':34999};
+
+/* Formular auf partnerschaft.html */
+const f=document.querySelector('#pk-form');
+if(f){
+ const total=document.querySelector('#pk-total'),btn=document.querySelector('#pk-zahlen'),fehl=document.querySelector('#pk-fehler'),geschenk=f.elements.geschenk;
+ const zeige=t=>{fehl.textContent=t;fehl.hidden=!t;if(t)fehl.scrollIntoView({block:'nearest'});};
+ const calc=()=>{total.textContent=eur(PREIS[f.elements.paket.value]||0);};
+ const gs=()=>{f.querySelectorAll('[data-geschenk]').forEach(el=>el.hidden=!geschenk.checked);f.elements.beschenkt.required=geschenk.checked;};
+ f.addEventListener('change',()=>{calc();gs();});calc();gs();
+ document.querySelectorAll('[data-paket]').forEach(a=>a.addEventListener('click',()=>{const r=f.querySelector(`input[name="paket"][value="${a.dataset.paket}"]`);if(r){r.checked=true;calc();}}));
+ if(API===null){f.hidden=true;document.querySelector('#pk-bald').hidden=false;
+  document.querySelectorAll('[data-paket]').forEach(a=>{a.href='kontakt.html?produkt=Bienenstock-Partnerschaft&groesse='+encodeURIComponent(a.dataset.paket==='partner-volk'?'Ganzes Volk':'Kennenlernen');a.innerHTML='Anfragen <span aria-hidden="true">↗</span>';});}
+ else holen('/api/produkte').then(d=>{for(const p of d.produkte)if(p.kategorie==='partner')PREIS[p.id]=p.preis_cent;
+   f.querySelectorAll('input[name="paket"]').forEach(r=>{if(!d.produkte.some(p=>p.id===r.value)){r.disabled=true;r.closest('label').style.opacity=.45;}});calc();}).catch(()=>{});
+ f.addEventListener('submit',async e=>{e.preventDefault();zeige('');
+  if(!f.reportValidity()){zeige(!f.elements.agb.checked?'Bitte bestätige, dass du AGB und Widerrufsbelehrung gelesen hast, und fülle alle Pflichtfelder aus.':'Bitte fülle alle Pflichtfelder aus.');return;}
+  const d=new FormData(f);
+  const daten={kanal:'partner',positionen:[{id:d.get('paket'),menge:1}],
+   kunde:Object.fromEntries(['name','email','telefon','strasse','plz','ort','notiz'].map(k=>[k,d.get(k)||''])),
+   partner:{rhythmus:d.get('rhythmus'),tafel:d.get('tafel')||'',geschenk:!!d.get('geschenk'),beschenkt:d.get('beschenkt')||'',widmung:d.get('widmung')||''}};
+  btn.disabled=true;btn.textContent='Einen Moment …';
+  try{const r=await holen('/api/zahlung',{method:'POST',body:JSON.stringify(daten)});if(!r.checkout)throw new Error('Keine Bezahlseite bekommen.');location.href=r.checkout;}
+  catch(err){btn.disabled=false;btn.innerHTML='Zahlungspflichtig bestellen <span aria-hidden="true">↗</span>';zeige(err.message);}});
+}
+
+/* Gutschein (gutschein.html?b=…&t=…) */
+const g=document.querySelector('#gutschein');
+if(g){const q=new URLSearchParams(location.search),b=q.get('b'),t=q.get('t'),st=document.querySelector('#gs-status');
+ const INHALT={'partner-kennenlernen':['8 kg Honig im Jahr, abgefüllt und als Wabenhonig','Name auf der Tafel beim Stand','Patenschaftsurkunde','Updates aus der Saison mit Fotos'],
+  'partner-volk':['18 kg Honig im Jahr, abgefüllt und als Wabenhonig','Willkommensbox mit 6 × 150 g Honig','Stock und Bienenkönigin bekommen einen Namen','Patenschaftsurkunde','Updates aus der Saison mit Fotos und Videos']};
+ if(!b||!t||API===null){st.textContent='Den Gutschein-Link findest du in deiner Bestätigungs-E-Mail.';}
+ else holen(`/api/bestellung?b=${encodeURIComponent(b)}&t=${encodeURIComponent(t)}`).then(d=>{
+  if(!d.partner){st.textContent=d.status==='offen'?'Die Zahlung ist noch nicht bestätigt. Bitte in ein paar Minuten nochmal öffnen.':'Zu dieser Bestellung gibt es keinen Gutschein.';return;}
+  const pos=d.positionen[0]||{},p=d.partner;
+  document.querySelector('#gs-beschenkt').textContent=p.beschenkt||p.von||'';
+  document.querySelector('#gs-paket').textContent=(pos.name||'').replace('Bienenstock-Partnerschaft ','Paket „')+'“ · 1 Jahr';
+  document.querySelector('#gs-inhalt').innerHTML=(INHALT[pos.id]||[]).map(x=>`<li>${x.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</li>`).join('');
+  if(p.widmung){const w=document.querySelector('#gs-widmung');w.textContent='„'+p.widmung+'“';w.hidden=false;}
+  document.querySelector('#gs-von').textContent=p.von?'Von '+p.von:'';
+  document.querySelector('#gs-nr').textContent=d.bestellung;
+  st.textContent='Tipp: Mit „Drucken“ kannst du den Gutschein auch als PDF speichern und verschicken.';
+  g.hidden=false;const k=document.querySelector('#gs-drucken');k.hidden=false;k.onclick=()=>window.print();
+ }).catch(e=>{st.textContent=e.message;});
+}
+
+/* Danke-Seite: eigener Text für Partnerschaften */
+const danke=document.querySelector('#danke-status');
+if(danke&&API!==null){const q=new URLSearchParams(location.search);const b=q.get('b'),t=q.get('t');
+ if(b&&t){const mo=new MutationObserver(()=>{if(danke.dataset.status!=='bezahlt')return;mo.disconnect();
+  holen(`/api/bestellung?b=${encodeURIComponent(b)}&t=${encodeURIComponent(t)}`).then(d=>{if(d.kanal!=='partner')return;
+   document.querySelector('#danke-text').innerHTML='Willkommen bei den Bienen! Die Bestätigung kommt per E-Mail, Thiemo meldet sich wegen Urkunde und erster Lieferung.'+(d.partner?.geschenk?` <a href="gutschein.html?b=${encodeURIComponent(b)}&t=${encodeURIComponent(t)}">Gutschein öffnen</a>`:'');}).catch(()=>{});});
+  mo.observe(danke,{attributes:true,attributeFilter:['data-status']});}}
 })();

@@ -7,7 +7,13 @@
   const eur = (c) => (c / 100).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
   const zuCent = (t) => { const v = parseFloat(String(t).replace(/\s/g, '').replace(',', '.')); return Number.isFinite(v) ? Math.round(v * 100) : NaN; };
   const datum = (s) => s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString('de-AT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-  const KANAL = { wolfshof: 'Hütte Wolfshof', online: 'Versand', 'vor-ort': 'Kartengerät' };
+  const KANAL = { wolfshof: 'Hütte Wolfshof', online: 'Versand', 'vor-ort': 'Kartengerät', partner: 'Partnerschaft' };
+  const RHYTHMUS = { halb: 'halbjährlich', viertel: 'vierteljährlich' };
+  const bisDatum = (s) => { if (!s) return ''; const d = new Date(s.replace(' ', 'T') + 'Z'); d.setFullYear(d.getFullYear() + 1); return d.toLocaleDateString('de-AT'); };
+  const partnerInfo = (b) => {
+    const p = b.kunde?.partner; if (!p) return '';
+    return `<p class="vw-partner">Honig ${esc(RHYTHMUS[p.rhythmus] || p.rhythmus)}${b.bezahlt_am ? ' · läuft bis ' + esc(bisDatum(b.bezahlt_am)) : ''}<br>Tafel: <b>${esc(p.tafel || 'noch offen')}</b>${p.geschenk ? `<br>Geschenk für <b>${esc(p.beschenkt)}</b>${p.widmung ? ' · „' + esc(p.widmung) + '“' : ''}` : ''}</p>`;
+  };
   const STATUS = { offen: 'Offen', bezahlt: 'Bezahlt', abgebrochen: 'Abgebrochen', versendet: 'Versendet', erledigt: 'Erledigt' };
 
   async function api(pfad, { methode = 'GET', daten } = {}) {
@@ -98,11 +104,13 @@
       const aktionen = [
         b.status === 'offen' ? `<button class="button zweit" data-abgleich="${b.id}">Status prüfen</button>` : '',
         b.status === 'bezahlt' && b.kanal === 'online' ? `<button class="button" data-setze="versendet" data-id="${b.id}">Als versendet markieren</button>` : '',
+        b.gutschein && b.kunde?.partner?.geschenk && b.status !== 'offen' && b.status !== 'abgebrochen' ? `<a class="button zweit" href="${esc(b.gutschein)}" target="_blank" rel="noopener">Gutschein</a>` : '',
         ['bezahlt', 'versendet'].includes(b.status) ? `<button class="button zweit" data-setze="erledigt" data-id="${b.id}">Erledigt</button>` : '',
       ].join('');
       return `<article class="vw-karte vw-best"><div class="vw-best-kopf"><b>${esc(eur(b.summe_cent))}</b><span class="vw-status ${esc(b.status)}">${esc(STATUS[b.status] || b.status)}</span></div>
         <div class="vw-klein">${esc(b.id)} · ${esc(KANAL[b.kanal] || b.kanal)} · ${esc(datum(b.erstellt))}${b.versand_cent ? ' · inkl. ' + esc(eur(b.versand_cent)) + ' Versand' : ''}</div>
         <ul>${b.positionen.map((p) => `<li>${p.menge} × ${esc(p.name)}${p.groesse ? ' ' + esc(p.groesse) : ''} <span class="vw-klein">(${esc(eur(p.preis_cent))})</span></li>`).join('')}</ul>
+        ${partnerInfo(b)}
         ${k ? `<p><b>${esc(k.name)}</b><br>${esc(k.strasse)}<br>${esc(k.plz)} ${esc(k.ort)}<br><a href="mailto:${esc(k.email)}">${esc(k.email)}</a>${k.telefon ? ' · ' + esc(k.telefon) : ''}${k.notiz ? '<br><i>' + esc(k.notiz) + '</i>' : ''}</p>` : ''}
         ${aktionen ? `<div class="vw-reihe">${aktionen}</div>` : ''}</article>`;
     }).join('') : '<p class="vw-karte">Keine Bestellungen.</p>';

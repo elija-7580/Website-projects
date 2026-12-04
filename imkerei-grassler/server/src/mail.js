@@ -48,8 +48,20 @@ export async function senden(env, { art, an, betreff, text, antwortAn }) {
 
 const positionenText = (b) => JSON.parse(b.positionen).map((p) => `${p.menge} × ${p.name}${p.groesse ? ' ' + p.groesse : ''} à ${betrag(p.preis_cent)}`).join('\n');
 
+const RHYTHMUS = { halb: 'halbjährlich', viertel: 'vierteljährlich' };
+
+function partnerText(k) {
+  const p = k.partner || {};
+  return [
+    `Honig-Lieferung: ${RHYTHMUS[p.rhythmus] || 'halbjährlich'}`,
+    p.tafel ? `Name auf der Tafel beim Stand: ${p.tafel}` : 'Name auf der Tafel: bitte noch per Mail oder WhatsApp nachreichen',
+    p.geschenk ? `Geschenk für: ${p.beschenkt}${p.widmung ? '\nWidmung: ' + p.widmung : ''}` : '',
+  ].filter(Boolean).join('\n');
+}
+
 export async function bestellungBestaetigen(env, b, basis) {
   const k = JSON.parse(b.kunde || '{}');
+  if (b.kanal === 'partner') return partnerBestaetigen(env, b, k, basis);
   const text = `Servus ${k.name || ''},
 
 danke für deine Bestellung bei der Imkerei Grassler! Die Zahlung ist bei uns angekommen.
@@ -76,11 +88,42 @@ honig.grassler@gmail.com · 0677 627 518 13`;
   return senden(env, { art: 'bestellung', an: k.email, betreff: `Deine Bestellung ${b.id} bei der Imkerei Grassler`, text, antwortAn: imkereiAdresse(env) });
 }
 
-export async function imkereiBenachrichtigen(env, b, basis) {
-  const k = b.kunde ? JSON.parse(b.kunde) : null;
-  const text = `Neue bezahlte Bestellung ${b.id} (${b.kanal === 'online' ? 'Versand' : b.kanal}).
+async function partnerBestaetigen(env, b, k, basis) {
+  const p = k.partner || {};
+  const gutschein = `${basis}/gutschein.html?b=${b.id}&t=${b.token}`;
+  const text = `Servus ${k.name || ''},
+
+danke, dass du Bienen-Patin oder Bienen-Pate bei der Imkerei Grassler wirst! Die Zahlung ist bei uns angekommen.
+
+Bestellnummer: ${b.id}
 
 ${positionenText(b)}
+Gesamt: ${betrag(b.summe_cent)}
+
+${partnerText(k)}
+
+Lieferadresse für den Honig:
+${k.name}
+${k.strasse}
+${k.plz} ${k.ort}
+
+Die Partnerschaft läuft ein Jahr ab heute. Thiemo meldet sich bei dir wegen Urkunde und erster Lieferung.
+${p.geschenk ? `\nDein Gutschein zum Ausdrucken oder Weiterschicken (im Browser „Als PDF speichern“):\n${gutschein}\n` : ''}
+Rücktrittsrecht: Du kannst innerhalb von 14 Tagen ohne Angabe von Gründen vom Vertrag zurücktreten. Am einfachsten geht das online über „Vertrag widerrufen“: ${basis}/widerruf.html?b=${b.id}
+Die vollständige Widerrufsbelehrung findest du unter ${basis}/widerruf.html, unsere AGB unter ${basis}/agb.html.
+
+Imkerei Grassler · Thiemo und Christoph Grassler
+Am Mühlkamp 30, 3492 Walkersdorf am Kamp
+honig.grassler@gmail.com · 0677 627 518 13`;
+  return senden(env, { art: 'bestellung', an: k.email, betreff: `Deine Bienenstock-Partnerschaft ${b.id}`, text, antwortAn: imkereiAdresse(env) });
+}
+
+export async function imkereiBenachrichtigen(env, b, basis) {
+  const k = b.kunde ? JSON.parse(b.kunde) : null;
+  const art = { online: 'Versand', partner: 'Partnerschaft', wolfshof: 'Hütte Wolfshof' }[b.kanal] || b.kanal;
+  const text = `Neue bezahlte Bestellung ${b.id} (${art}).
+
+${positionenText(b)}${b.kanal === 'partner' && k ? '\n\n' + partnerText(k) : ''}
 ${b.versand_cent ? 'Versand: ' + betrag(b.versand_cent) + '\n' : ''}Gesamt: ${betrag(b.summe_cent)}
 ${k ? `\nSchicken an:\n${k.name}\n${k.strasse}\n${k.plz} ${k.ort}\n${k.email}${k.telefon ? ' · ' + k.telefon : ''}${k.notiz ? '\nAnmerkung: ' + k.notiz : ''}\n` : ''}
 Alle Bestellungen: ${basis}/verwaltung`;

@@ -164,7 +164,10 @@ async function bestellungenListe(request, env) {
   const widerrufe = (await env.DB.prepare('SELECT * FROM widerrufe WHERE bearbeitet=0 ORDER BY eingang DESC').all()).results;
   const mailfehler = (await env.DB.prepare("SELECT COUNT(*) AS n FROM mails WHERE ok=0 AND erstellt > datetime('now','-7 days')").first()).n;
   return json({
-    bestellungen: results.map((b) => ({ ...b, token: undefined, positionen: JSON.parse(b.positionen), kunde: b.kunde ? JSON.parse(b.kunde) : null })),
+    bestellungen: results.map((b) => ({
+      ...b, token: undefined, positionen: JSON.parse(b.positionen), kunde: b.kunde ? JSON.parse(b.kunde) : null,
+      gutschein: b.kanal === 'partner' ? `/gutschein.html?b=${encodeURIComponent(b.id)}&t=${encodeURIComponent(b.token)}` : undefined,
+    })),
     umsatz, testmodus: testmodus(env), widerrufe, mailfehler,
   });
 }
@@ -214,7 +217,7 @@ async function geraetZahlung(request, env) {
   await env.DB.prepare('INSERT INTO bestellungen (id,token,kanal,status,summe_cent,positionen,terminal_id) VALUES (?,?,?,?,?,?,?)')
     .bind(id, zufall(16), 'vor-ort', 'offen', betrag, JSON.stringify([{ id: 'vor-ort', name: beschreibung, groesse: '', menge: 1, preis_cent: betrag }]), e.terminal_id).run();
   try {
-    const z = await zahlungAnlegen(env, { betragCent: betrag, beschreibung: `Imkerei Grassler ${id}`, webhookUrl: `${new URL(request.url).origin}/api/mollie/webhook`, bestellung: id, terminalId: e.terminal_id });
+    const z = await zahlungAnlegen(env, { betragCent: betrag, beschreibung: `Imkerei Grassler ${id}`, webhookUrl: `${basisUrl(request, env)}/api/mollie/webhook`, bestellung: id, terminalId: e.terminal_id });
     await env.DB.prepare('UPDATE bestellungen SET mollie_id=? WHERE id=?').bind(z.id, id).run();
     return json({ bestellung: id, test_status_url: z._links?.changePaymentState?.href || null });
   } catch (err) {

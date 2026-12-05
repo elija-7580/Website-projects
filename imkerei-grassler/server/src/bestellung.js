@@ -38,6 +38,7 @@ export async function warenkorbPruefen(env, positionen, kanal) {
     const p = alle[id];
     if (!p || !p.aktiv || p.preis_cent === null) throw new Eingabefehler(`Produkt nicht verfügbar: ${id}`);
     if (kanal === 'online' && !p.online) throw new Eingabefehler(`${p.name} (${p.groesse}) gibt’s nur vor Ort`);
+    if ((kanal === 'partner') !== (p.kategorie === 'partner')) throw new Eingabefehler(`${p.name} kann hier nicht bestellt werden`);
     if (p.lager !== null && m > p.lager) throw new Eingabefehler(`Von ${p.name} ${p.groesse} sind nur noch ${Math.max(0, p.lager)} da`, { produkt: id });
     zeilen.push({ id, name: p.name, groesse: p.groesse, menge: m, preis_cent: p.preis_cent });
     summe += m * p.preis_cent;
@@ -58,11 +59,25 @@ function kundePruefen(k) {
   return kunde;
 }
 
+// Zusatzangaben für eine Partnerschaft: Lieferrhythmus, Name für die Tafel, Geschenk/Gutschein
+function partnerPruefen(e) {
+  const t = (v, max = 80) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const partner = {
+    rhythmus: e?.rhythmus === 'viertel' ? 'viertel' : 'halb',
+    tafel: t(e?.tafel),
+    geschenk: !!e?.geschenk,
+    beschenkt: t(e?.beschenkt),
+    widmung: t(e?.widmung, 300),
+  };
+  if (partner.geschenk && !partner.beschenkt) throw new Eingabefehler('Bitte angeben, wer die Partnerschaft geschenkt bekommt');
+  return partner;
+}
+
 export async function zahlungStarten(request, env) {
   let e;
   try { e = await leseJson(request); } catch { return fehler(400, 'Ungültige Anfrage'); }
   const kanal = e.kanal;
-  if (!['wolfshof', 'online'].includes(kanal)) return fehler(400, 'Unbekannter Kanal');
+  if (!['wolfshof', 'online', 'partner'].includes(kanal)) return fehler(400, 'Unbekannter Kanal');
   try {
     const { zeilen, summe: warenSumme } = await warenkorbPruefen(env, e.positionen || [], kanal);
     let summe = warenSumme, versand = 0, kunde = null;
@@ -71,6 +86,9 @@ export async function zahlungStarten(request, env) {
       if (!Number.isFinite(etikett) || etikett < 0 || etikett > MAX_ETIKETT_CENT) throw new Eingabefehler('Ungültiger Betrag laut Etikett');
       if (etikett > 0) { zeilen.push({ id: 'etikett', name: 'Laut Etikett', groesse: '', menge: 1, preis_cent: etikett }); summe += etikett; }
       if (summe < MINDEST_WOLFSHOF_CENT) throw new Eingabefehler('Bitte zuerst auswählen, was du mitnimmst');
+    } else if (kanal === 'partner') {
+      if (zeilen.length !== 1 || zeilen[0].menge !== 1) throw new Eingabefehler('Bitte genau ein Partnerschafts-Paket wählen');
+      kunde = { ...kundePruefen(e.kunde), partner: partnerPruefen(e.partner) };
     } else {
       kunde = kundePruefen(e.kunde);
       if (warenSumme < VERSAND.mindestCent) throw new Eingabefehler(`Der Mindestbestellwert ist ${euro(VERSAND.mindestCent).replace('.', ',')} €`);
@@ -83,7 +101,7 @@ export async function zahlungStarten(request, env) {
     const basis = basisUrl(request, env);
     const zahlung = await zahlungAnlegen(env, {
       betragCent: summe,
-      beschreibung: `Imkerei Grassler ${id}${kanal === 'wolfshof' ? ' Wolfshof' : ''}`,
+      beschreibung: `Imkerei Grassler ${id}${kanal === 'wolfshof' ? ' Wolfshof' : kanal === 'partner' ? ' Partnerschaft' : ''}`,
       rueckUrl: `${basis}/danke.html?b=${id}&t=${token}`,
       webhookUrl: `${basis}/api/mollie/webhook`,
       bestellung: id,
@@ -120,8 +138,8 @@ export async function abgleichen(env, bestellung, basis) {
       bestellung.lager_abgezogen = 1;
     }
   }
-  // Einmalig: Bestätigung an Kundin/Kunden und Nachricht an die Imkerei (nur Versand)
-  if (basis && bestellung.kanal === 'online' && bestellung.status === 'bezahlt' && !bestellung.bestaetigt) {
+  // Einmalig: Bestätigung an Kundin/Kunden und Nachricht an die Imkerei (Versand und Partnerschaft)
+  if (basis && (bestellung.kanal === 'online' || bestellung.kanal === 'partner') && bestellung.status === 'bezahlt' && !bestellung.bestaetigt) {
     const r = await env.DB.prepare('UPDATE bestellungen SET bestaetigt=1 WHERE id=? AND bestaetigt=0').bind(bestellung.id).run();
     if (r.meta.changes === 1) {
       bestellung.bestaetigt = 1;
@@ -150,10 +168,16 @@ export async function bestellStatus(request, env) {
   let b = await env.DB.prepare('SELECT * FROM bestellungen WHERE id=? AND token=?').bind(id, token).first();
   if (!b) return fehler(404, 'Bestellung nicht gefunden');
   if (b.status === 'offen') { try { b = await abgleichen(env, b, basisUrl(request, env)); } catch (err) { console.error(err); } }
-  return json({
+  const antwort = {
     bestellung: b.id, kanal: b.kanal, status: b.status, summe_cent: b.summe_cent, versand_cent: b.versand_cent,
-    positionen: JSON.parse(b.positionen).map(({ name, groesse, menge, preis_cent }) => ({ name, groesse, menge, preis_cent })),
-  });
+    positionen: JSON.parse(b.positionen).map(({ id: pid, name, groesse, menge, preis_cent }) => ({ id: pid, name, groesse, menge, preis_cent })),
+  };
+  // Für den Gutschein (gutschein.html): nur nach Zahlung und nur mit Token
+  if (b.kanal === 'partner' && ['bezahlt', 'versendet', 'erledigt'].includes(b.status)) {
+    const k = JSON.parse(b.kunde || '{}');
+    antwort.partner = { ...(k.partner || {}), von: k.name, bezahlt_am: b.bezahlt_am };
+  }
+  return json(antwort);
 }
 
 // Rücktrittsfunktion nach § 13a FAGG („Vertrag widerrufen“ → „Widerruf bestätigen“)

@@ -182,7 +182,7 @@ Erst wenn alles davon erledigt ist:
 Dann:
 1. Mollie → API-Schlüssel → **Live-Schlüssel** (`live_…`) kopieren, `npm run einrichten`, einfügen.
 2. Eine echte Bestellung über 1 € (z. B. in der Verwaltung den Preis kurz ändern) mit eigener Karte, danach in Mollie erstatten.
-3. In `website/` den Entwurfs-Balken entfernen, `noindex,nofollow` und `robots.txt` anpassen (siehe README „Vor Veröffentlichung“), `release-config.json` ausfüllen, `python dokumentation/freigabepruefung.py` muss grün sein.
+3. In `website/` den Entwurfs-Balken entfernen, `noindex,nofollow` und `robots.txt` anpassen (siehe README „Vor Veröffentlichung“), `release-config.json` ausfüllen, `python dokumentation/freigabepruefung.py` muss grün sein. Außerdem bei `og:url` und `og:image` die GitHub-Pages-Adresse durch die echte Domain ersetzen (README „Vor Veröffentlichung“, Punkt 8).
 4. Hochladen (`npm run deploy` oder Push).
 
 ---

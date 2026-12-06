@@ -34,6 +34,11 @@ Größenauswahl wird ins Formular übernommen. Das Formular prüft Pflichtfelder
 5. Eigene Bilder einsetzen oder Stock-Symbolbilder freigeben.
 6. Alle Angaben in `website/release-config.json` bestätigen und `python dokumentation/freigabepruefung.py` ausführen.
 7. Erst nach ausdrücklicher Freigabe veröffentlichen; dann `noindex,nofollow` und `robots.txt` bewusst anpassen.
+8. Teilen-Vorschau umstellen: In allen `website/*.html` und `../imkerei/index.html` steht bei `og:url` und `og:image` noch die GitHub-Pages-Adresse. Auf `https://imkerei-grassler.at/` ersetzen.
+
+## Teilen
+
+Kurzer Link zum Weitergeben: `https://elija-7580.github.io/Website-projects/imkerei/` (Groß-W beachten). Jede Seite hat Open-Graph-Angaben, beim Teilen in WhatsApp, Signal, Facebook usw. erscheinen Titel, Beschreibung und das Bild `website/assets/teilen.png` (1200 × 630).
 
 ## Fassung 04 (Lebendigkeit)
 
